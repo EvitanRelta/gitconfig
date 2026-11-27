@@ -69,3 +69,5 @@
     restore-deleted-branch = "!~/.git_aliases/.helper_functions/restore-deleted-branch/script.sh"
 [push]
 	default = upstream
+[log]
+	diffMerges = first-parent
