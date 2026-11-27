@@ -17,6 +17,13 @@ if command -v difft >/dev/null; then
     }
 fi
 
+# Launch the Magic Context dashboard detached from the terminal (not installed on every PC).
+mcd() {
+    local app="$HOME/.local/bin/magic-context-dashboard.AppImage"
+    [ -x "$app" ] || { echo "mcd: $app not found" >&2; return 1; }
+    setsid -f "$app" > /dev/null 2>&1 < /dev/null
+}
+
 # Auto-completion for `git copy-commit-metadata` alias
 _git_copy_commit_metadata() {
     local cur prev words cword
