@@ -45,7 +45,7 @@ bash init.sh
 1. Install version 0.8.3 or newer: `cargo install git-graph --locked`, or download a binary from its [releases](https://github.com/git-bahn/git-graph/releases) into somewhere on your `PATH` (e.g. `~/.local/bin/`)
 2. Open a new terminal, then check that `type -a git-graph` lists `gitconfig/bin/git-graph` first
 
-`bin/git-graph` is a wrapper that pages the output through `less` (git-graph dropped its built-in pager in v0.8.0). The repo's `.bashrc` puts `bin/` at the front of `PATH`, so the `source .../gitconfig/.bashrc` line must stay at the bottom of `~/.bashrc`, below anything else that adds to `PATH`.
+`bin/git-graph` is a wrapper that pages the output through `less` (git-graph dropped its built-in pager in v0.8.0). It shows the last 40 commits by default: pass a count (e.g. `git graph -100`) or `--full` for the whole graph. The repo's `.bashrc` puts `bin/` at the front of `PATH`, so the `source .../gitconfig/.bashrc` line must stay at the bottom of `~/.bashrc`, below anything else that adds to `PATH`.
 
 <br>
 

@@ -2,6 +2,7 @@
 # Pages git-graph through less (the built-in pager was removed in git-graph 0.8.0).
 # Also used by `git graph`, since git runs git-graph before checking aliases.
 # Also accepts `-<N>` (like `git log -10`) as shorthand for `-n <N>`.
+# Shows the last 40 commits unless given a count, or `--full` for the whole graph.
 
 # Find the real git-graph: the first one on PATH that isn't this wrapper
 real=$(type -ap git-graph | while read -r p; do [[ $p -ef $0 ]] || { echo "$p"; break; }; done)
@@ -10,9 +11,14 @@ real=$(type -ap git-graph | while read -r p; do [[ $p -ef $0 ]] || { echo "$p"; 
 [ -n "$real" ] || exec "$(dirname "$0")/../.git_aliases/graph/script.sh" "$@"
 
 # `-<N>` (like `git log -10`): rewrite to git-graph's `-n <N>`
+# `--full`: our own flag (no commit limit), so take it out before calling git-graph
 args=()
+full=
 for a in "$@"; do
-    [[ $a =~ ^-[0-9]+$ ]] && args+=(-n "${a#-}") || args+=("$a")
+    if [[ $a == --full ]]; then full=1
+    elif [[ $a =~ ^-[0-9]+$ ]]; then args+=(-n "${a#-}")
+    else args+=("$a")
+    fi
 done
 set -- "${args[@]}"
 
@@ -25,6 +31,8 @@ opts=()
 # 'simple' unless given or set for this repo via `git-graph model <model>`
 [[ " $* " =~ \ (-m|--model) || -f "$(git rev-parse --git-dir 2>/dev/null)/git-graph.toml" ]] \
     || opts+=(--model simple)
+# Last 40 commits, unless a count or `--full` is given
+[[ -n $full || " $* " =~ \ (-n|--max-count) ]] || opts+=(-n 40)
 # Mirrors the `git graph` alias format (%ar works, despite missing from --help)
 [[ " $* " =~ \ (-f|--format) ]] || format='%h - (%ar) %s - %an%d'
 
