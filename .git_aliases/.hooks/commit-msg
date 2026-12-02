@@ -1,0 +1,144 @@
+#!/usr/bin/perl
+# Enabled for every repo by the global `core.hooksPath` in `.gitconfig`.
+#
+# - Rejects titles over 100 chars (except Git-generated fixup!/squash!/amend!/Merge/Revert/Reapply
+#   titles) and titles not followed by a blank line.
+# - Rewraps every body paragraph to 100 columns. List items are wrapped one by one with a hanging
+#   indent; indented lines, fenced code and a final trailer paragraph are left untouched.
+# - Then runs the repo's own `.git/hooks/commit-msg` (ignored by Git while `core.hooksPath` is set)
+#   and warns about its other hooks, which don't run.
+use strict;
+use warnings;
+
+my $MAX = 100;
+
+my $file = $ARGV[0];
+open my $in, '<:raw', $file or die "commit-msg: can't read $file: $!\n";
+my @lines = map { s/\r?\n\z//r } <$in>;
+close $in;
+utf8::decode($_) for @lines;    # count chars, not bytes; invalid UTF-8 is left as bytes
+
+my $cc = `git config core.commentString 2>/dev/null` || `git config core.commentChar 2>/dev/null`;
+chomp $cc;
+$cc = '#' if $cc eq '' || $cc eq 'auto';
+my $COMMENT  = qr/^\Q$cc\E/;
+my $SCISSORS = qr/^\Q$cc\E -{24} >8 -{24}$/;
+
+my $end = 0;    # index of the first line after the message (scissors line or EOF)
+$end++ while $end < @lines && $lines[$end] !~ $SCISSORS;
+
+my $title_i = 0;
+$title_i++ while $title_i < $end && ($lines[$title_i] =~ /^\s*$/ || $lines[$title_i] =~ $COMMENT);
+exit 0 if $title_i == $end;    # empty message: Git aborts by itself
+
+# --- Title ---
+
+my $title = $lines[$title_i] =~ s/\s+$//r;
+if (length $title > $MAX && $title !~ /^(fixup! |squash! |amend! |Merge |Revert "|Reapply ")/) {
+    utf8::encode(my $shown = $title);
+    print STDERR "commit-msg: title is ", length $title, " chars (max $MAX):\n  $shown\n";
+    print STDERR "Shorten it, or bypass with `git commit --no-verify`.\n";
+    exit 1;
+}
+if ($title_i + 1 < $end && $lines[$title_i + 1] !~ /^\s*$/ && $lines[$title_i + 1] !~ $COMMENT) {
+    print STDERR "commit-msg: the title must be a single line followed by a blank line.\n";
+    print STDERR "Fix it, or bypass with `git commit --no-verify`.\n";
+    exit 1;
+}
+
+# --- Body ---
+
+# The final paragraph is left untouched if it's all trailers (Signed-off-by:, Change-Id:, ...).
+my $trailers_i = $end;
+{
+    my $last = $end - 1;
+    $last-- while $last > $title_i && ($lines[$last] =~ /^\s*$/ || $lines[$last] =~ $COMMENT);
+    my $first = $last;
+    $first-- while $first - 1 > $title_i && $lines[$first - 1] !~ /^\s*$/ && $lines[$first - 1] !~ $COMMENT;
+    my @para = @lines[$first .. $last];
+    $trailers_i = $first
+        if $last > $title_i
+        && $para[0] !~ /^\s/
+        && !grep { !/^\s/ && !/^([A-Za-z0-9]+-[A-Za-z0-9-]+|Fixes|Closes|Resolves|Refs?|Bug|Cc|Link): / } @para;
+}
+
+my @out = @lines[0 .. $title_i];
+my ($first_prefix, $rest_prefix, @words);    # the paragraph or list item being collected
+my $item = 0;                                # whether it's a list item
+my $fence;                                   # opening fence (``` or ~~~) while inside one
+
+my $flush = sub {
+    return unless @words;
+    my $line = $first_prefix . shift @words;
+    for my $w (@words) {
+        if (length($line) + 1 + length($w) <= $MAX) { $line .= " $w"; next }
+        # A word that would read as a list marker, comment, table or fence at the start of a line
+        # takes the previous word with it.
+        my $carry = $w =~ /^(?:[-*+]|\d+[.)])$|^\||^```|^~~~/ || $w =~ $COMMENT;
+        if ($carry && $line =~ s/(?<=\S) (\S+)$//) { push @out, $line; $line = "$rest_prefix$1 $w" }
+        else { push @out, $line; $line = $rest_prefix . $w }
+    }
+    push @out, $line;
+    @words = ();
+    $item  = 0;
+};
+
+for my $i ($title_i + 1 .. $end - 1) {
+    my $l = $lines[$i];
+    if (defined $fence) {
+        push @out, $l;
+        undef $fence if $l =~ /^\s*\Q$fence\E/;
+    }
+    elsif ($i >= $trailers_i || $l =~ /^\s*$/ || $l =~ $COMMENT || $l =~ /^\s*\|/) {
+        $flush->();
+        push @out, $l;
+    }
+    elsif ($l =~ /^\s*(```|~~~)/) {
+        $flush->();
+        push @out, $l;
+        $fence = $1;
+    }
+    elsif ($l =~ /^(\s*(?:[-*+]|\d+[.)])\s+)(\S.*)/) {    # list item
+        $flush->();
+        ($first_prefix, $rest_prefix, $item) = ($1, ' ' x length $1, 1);
+        @words = split ' ', $2;
+    }
+    elsif ($l =~ /^(\s+)/ && !($item && length $1 > length($first_prefix =~ s/\S.*//r))) {
+        # Indented lines are deliberate layout (code, tables, aligned values), unless they continue a
+        # list item (indented past its marker).
+        $flush->();
+        push @out, $l;
+    }
+    else {
+        ($first_prefix, $rest_prefix) = ('', '') unless @words;
+        push @words, split ' ', $l;
+    }
+}
+$flush->();
+push @out, @lines[$end .. $#lines];
+
+if (join("\n", @out) ne join("\n", @lines)) {
+    utf8::encode($_) for @out;
+    open my $o, '>:raw', $file or die "commit-msg: can't write $file: $!\n";
+    print $o map {"$_\n"} @out;
+    close $o;
+    print STDERR "commit-msg: wrapped body to $MAX columns\n";
+}
+
+# --- Repo's own hooks ---
+
+chomp(my $git_dir = `git rev-parse --git-common-dir 2>/dev/null`);
+exit 0 if $git_dir eq '';
+my $local_dir = "$git_dir/hooks";
+opendir my $dh, $local_dir or exit 0;
+my @ignored = sort grep { -f "$local_dir/$_" && -x _ && !/\.sample$/ && $_ ne 'commit-msg' } readdir $dh;
+print STDERR "commit-msg: not running ", join(', ', @ignored),
+    " from $local_dir (the global core.hooksPath replaces it)\n"
+    if @ignored;
+my $local = "$local_dir/commit-msg";
+exit 0 unless -f $local && -x _;
+# Don't run ourselves again if the repo's hook is this script.
+my ($dev, $ino) = stat $local;
+my ($our_dev, $our_ino) = stat $0;
+exit 0 if $dev == $our_dev && $ino == $our_ino;
+exec $local, @ARGV;

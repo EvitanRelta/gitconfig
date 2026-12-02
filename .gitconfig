@@ -1,6 +1,8 @@
 [core]
 	editor = "~/.git_aliases/.git_editor.sh"
 	autocrlf = input
+	# Replaces every repo's .git/hooks/; .hooks/commit-msg still runs the repo's own commit-msg.
+	hooksPath = ~/.git_aliases/.hooks
 [user]
 	email = tzongzhi@dso.org.sg
 	name = Shaun Tan
