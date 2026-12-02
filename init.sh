@@ -10,7 +10,9 @@ exists=()
 
 # Check if each file or directory exists in the root directory
 for item in "${files_and_dirs[@]}"; do
-    if [[ -e ~/"$item" ]]; then
+    # -L too, since -e is false for symlinks whose target is gone (e.g. after moving this repo).
+    # Strip the trailing / so -L checks the link itself instead of following it.
+    if [[ -e ~/"$item" || -L ~/"${item%/}" ]]; then
         exists+=("$item")
     fi
 done
